@@ -1,0 +1,9 @@
+# Airflow runtime logs and plugins
+airflow/logs/*
+airflow/plugins/*
+
+# Secrets and environment variables
+.env
+
+# Local datasets
+data/
