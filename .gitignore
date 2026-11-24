@@ -1,6 +1,21 @@
+# Python & virtualenvs
+__pycache__/
+*.py[cod]
+*venv/
+
+# Pytest & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS & editors
+.DS_Store
+.vscode/
+.idea/
+*.sw*
+
 # Airflow runtime logs and plugins
 airflow/logs/*
-airflow/plugins/*
 
 # Secrets and environment variables
 .env
