@@ -16,6 +16,7 @@ htmlcov/
 
 # Airflow runtime logs and plugins
 airflow/logs/*
+!airflow/logs/.gitkeep
 
 # Secrets and environment variables
 .env
