@@ -22,4 +22,7 @@ airflow/logs/*
 .env
 
 # Local datasets
-data/
+data/*
+!data/.gitkeep
+!data/sample/
+!data/sample/**
