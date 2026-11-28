@@ -6,12 +6,9 @@ services:
     ports:
       - "${POSTGRES_PORT}:5432"
     environment:
-      # Postgres variables
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-
-      # Data Warehouse variables
       WAREHOUSE_DB: ${WAREHOUSE_DB}
       WAREHOUSE_USER: ${WAREHOUSE_USER}
       WAREHOUSE_PASSWORD: ${WAREHOUSE_PASSWORD}
@@ -20,9 +17,80 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+      start_period: 10s
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./scripts/init-warehouse-db.sh:/docker-entrypoint-initdb.d/init-warehouse-db.sh:ro
+
+  airflow-init:
+    image: ecommerce-airflow:2.10.5
+    build:
+      context: ./airflow
+    container_name: ecommerce_airflow_init
+    user: "${AIRFLOW_UID:-50000}:0"
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &airflow-env
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'False'
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      AIRFLOW_CONN_WAREHOUSE_DB: postgresql+psycopg2://${WAREHOUSE_USER}:${WAREHOUSE_PASSWORD}@postgres:5432/${WAREHOUSE_DB}
+      PYTHONPATH: /opt/airflow/src
+      _AIRFLOW_DB_MIGRATE: "1"
+      _AIRFLOW_WWW_USER_CREATE: "1"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USERNAME}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+    volumes: &airflow-volumes
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - ./airflow/logs:/opt/airflow/logs
+      - ./src:/opt/airflow/src:ro
+    command: ["version"]
+
+  airflow-webserver:
+    image: ecommerce-airflow:2.10.5
+    container_name: ecommerce_airflow_webserver
+    user: "${AIRFLOW_UID:-50000}:0"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    environment: *airflow-env
+    volumes: *airflow-volumes
+    command: webserver
+    ports:
+      - "${AIRFLOW_WEB_PORT}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  airflow-scheduler:
+    image: ecommerce-airflow:2.10.5
+    container_name: ecommerce_airflow_scheduler
+    user: "${AIRFLOW_UID:-50000}:0"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    environment: *airflow-env
+    volumes: *airflow-volumes
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
 
 volumes:
   pg_data:
