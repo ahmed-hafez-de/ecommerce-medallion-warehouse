@@ -1,3 +1,12 @@
+x-airflow-env: &airflow-env
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+  AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
+  AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'False'
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  AIRFLOW_CONN_WAREHOUSE_DB: '{"conn_type":"postgres","host":"postgres","port":5432,"login":"${WAREHOUSE_USER}","password":"${WAREHOUSE_PASSWORD}","schema":"${WAREHOUSE_DB}"}'
+  PYTHONPATH: /opt/airflow/src
+
 services:
   postgres:
     image: postgres:17.12
@@ -13,7 +22,7 @@ services:
       WAREHOUSE_USER: ${WAREHOUSE_USER}
       WAREHOUSE_PASSWORD: ${WAREHOUSE_PASSWORD}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -24,7 +33,7 @@ services:
 
   airflow-init:
     image: ecommerce-airflow:2.10.5
-    build:
+    build: &airflow-build
       context: ./airflow
     container_name: ecommerce_airflow_init
     user: "${AIRFLOW_UID:-50000}:0"
@@ -32,14 +41,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    environment: &airflow-env
-      AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
-      AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
-      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'False'
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      AIRFLOW_CONN_WAREHOUSE_DB: postgresql+psycopg2://${WAREHOUSE_USER}:${WAREHOUSE_PASSWORD}@postgres:5432/${WAREHOUSE_DB}
-      PYTHONPATH: /opt/airflow/src
+    environment:
+      <<: *airflow-env
       _AIRFLOW_DB_MIGRATE: "1"
       _AIRFLOW_WWW_USER_CREATE: "1"
       _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USERNAME}
@@ -52,6 +55,7 @@ services:
 
   airflow-webserver:
     image: ecommerce-airflow:2.10.5
+    build: *airflow-build
     container_name: ecommerce_airflow_webserver
     user: "${AIRFLOW_UID:-50000}:0"
     restart: unless-stopped
@@ -74,6 +78,7 @@ services:
 
   airflow-scheduler:
     image: ecommerce-airflow:2.10.5
+    build: *airflow-build
     container_name: ecommerce_airflow_scheduler
     user: "${AIRFLOW_UID:-50000}:0"
     restart: unless-stopped
