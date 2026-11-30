@@ -7,7 +7,7 @@ Operational sales data is currently unreliable for reporting due to ~25% missing
 1. Copy the environment template and fill in the values:
 
    ```bash
-   cp .env.example .env
+   cp -n .env.example .env
    ```
 
    Generate a Fernet key with:
