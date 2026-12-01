@@ -51,6 +51,7 @@ services:
       - ./airflow/dags:/opt/airflow/dags:ro
       - ./airflow/logs:/opt/airflow/logs
       - ./src:/opt/airflow/src:ro
+      - ./data:/opt/airflow/data:ro
     command: ["version"]
 
   airflow-webserver:
