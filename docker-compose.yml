@@ -6,6 +6,7 @@ x-airflow-env: &airflow-env
   AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
   AIRFLOW_CONN_WAREHOUSE_DB: '{"conn_type":"postgres","host":"postgres","port":5432,"login":"${WAREHOUSE_USER}","password":"${WAREHOUSE_PASSWORD}","schema":"${WAREHOUSE_DB}"}'
   PYTHONPATH: /opt/airflow/src
+  WAREHOUSE_DB_URI: postgresql+psycopg2://${WAREHOUSE_USER}:${WAREHOUSE_PASSWORD}@postgres:5432/${WAREHOUSE_DB}
 
 services:
   postgres:
