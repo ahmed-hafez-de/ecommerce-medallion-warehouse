@@ -1,14 +1,19 @@
 .PHONY: up down reset ps logs run-bronze psql
 
-up:
+# --- Docker Environment ---
+up: ## Build and start all containers in the background
 	docker compose up -d --build
-down:
+
+down: ## Stop and remove running containers
 	docker compose down
-reset:
+
+reset: ## Stop containers and delete all database volumes (wipes data)
 	docker compose down -v
-ps:
+
+ps: ## Check the status of running containers
 	docker compose ps
-logs:
+
+logs: ## Stream live logs from the Airflow scheduler
 	docker compose logs -f airflow-scheduler
 
 # --- Database & Warehouse ---
