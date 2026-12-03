@@ -18,5 +18,10 @@ CREATE TABLE IF NOT EXISTS bronze.raw_transactions(
     country TEXT,
 
     -- Ingestion audit metadata
+    _batch_id TEXT NOT NULL,
+    _source_file TEXT NOT NULL,
     _loaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_raw_transactions_batch_id
+    ON bronze.raw_transactions(_batch_id);
