@@ -36,11 +36,5 @@ A 1,000-row sample (`data/sample/sample_transactions.csv`) is already included i
    make up
    ```
 
-3. Initialize the Bronze schema and raw tables:
-
-   ```bash
-   Initialize the Bronze schema and raw tables
-   ```
-
-4. Open Airflow at <http://localhost:8080> using `AIRFLOW_ADMIN_USERNAME` /
-   `AIRFLOW_ADMIN_PASSWORD` from `.env`.
+3. Open Airflow at <http://localhost:8080> using `AIRFLOW_ADMIN_USERNAME` /
+   `AIRFLOW_ADMIN_PASSWORD` from `.env` and trigger the `ecommerce_bronze_ingestion` DAG.
