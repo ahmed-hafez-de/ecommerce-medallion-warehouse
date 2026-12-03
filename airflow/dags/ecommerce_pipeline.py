@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta
-from email.policy import default
 from airflow.decorators import dag, task
 
 from ingestion.load_bronze import load_csv_to_bronze
@@ -23,7 +22,7 @@ def ecommerce_bronze_pipeline():
 
     @task
     def load_to_bronze() -> int:
-        """"Execute CSV-to-Postgres Bronze ingestion and log row count."""
+        """Execute CSV-to-Postgres Bronze ingestion and log row count."""
         rows_loaded = load_csv_to_bronze()
         return rows_loaded
 
