@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import os
 from pathlib import Path
@@ -27,21 +28,43 @@ DEFAULT_CSV_PATH = "/opt/airflow/data/sample/sample_transactions.csv"
 SCHEMA_SQL_PATH = "/opt/airflow/src/transformation/01_bronze_schema.sql"
 
 
+def compute_batch_id(csv_file: Path) -> str:
+    """Return a SHA-256 hex digest of the file's raw bytes."""
+    with csv_file.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def detect_encoding(csv_file: Path) -> str:
+    """Return 'utf-8' if the file decodes cleanly, otherwise 'latin-1'."""
+    try:
+        csv_file.read_bytes().decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError:
+        return "latin-1"
+
+
 def load_csv_to_bronze(
-    csv_path: str = DEFAULT_CSV_PATH,
+    csv_path: str | None = None,
     db_uri: str | None = None,
 ) -> int:
-    """Read raw CSV and append rows into bronze.raw_transactions."""
+    """Load a CSV file into bronze.raw_transactions, idempotently."""
     db_uri = db_uri or os.environ.get("WAREHOUSE_DB_URI")
     if not db_uri:
         raise ValueError("WAREHOUSE_DB_URI environment variable is not set.")
 
+    csv_path = csv_path or os.environ.get("BRONZE_SOURCE_CSV", DEFAULT_CSV_PATH)
     csv_file = Path(csv_path)
     if not csv_file.exists():
         raise FileNotFoundError(f"CSV file not found at: {csv_file}")
 
-    logger.info("Reading CSV from %s", csv_file)
-    df = pd.read_csv(csv_file, dtype=str).rename(columns=COLUMN_MAP)
+    batch_id = compute_batch_id(csv_file)
+    encoding = detect_encoding(csv_file)
+    logger.info("Batch %s: reading %s (encoding=%s)", batch_id[:12], csv_file, encoding)
+    df = pd.read_csv(csv_file, dtype=str, encoding=encoding).rename(columns=COLUMN_MAP)
+
+    # Audit columns: every row knows its batch and source file
+    df["_batch_id"] = batch_id
+    df["_source_file"] = csv_file.name
 
     engine = create_engine(db_uri)
 
@@ -50,20 +73,25 @@ def load_csv_to_bronze(
     with engine.begin() as conn:
         conn.execute(text(sql_script))
 
-    logger.info("Loading %d rows into bronze.raw_transactions...", len(df))
-    df.to_sql(
-        name="raw_transactions",
-        con=engine,
-        schema="bronze",
-        if_exists="append",
-        index=False,
-        chunksize=5000,
-    )
+    logger.info("Replacing batch %s in bronze.raw_transactions (%d rows)...", batch_id[:12], len(df))
+    with engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM bronze.raw_transactions WHERE _batch_id = :batch_id"),
+            {"batch_id": batch_id},
+        )
+        df.to_sql(
+            name="raw_transactions",
+            con=conn,
+            schema="bronze",
+            if_exists="append",
+            index=False,
+            chunksize=5000,
+        )
 
-    logger.info("Successfully loaded %d rows.", len(df))
+    logger.info("Successfully loaded %d rows for batch %s.", len(df), batch_id[:12])
     return len(df)
 
 
 if __name__ == "__main__":
     rows_loaded = load_csv_to_bronze()
-    logger.info("Successfully loaded %d rows into bronze.raw_transactions.", rows_loaded)
+    logger.info("Bronze load finished: %d rows.", rows_loaded)
