@@ -19,3 +19,15 @@ We define all source columns in `bronze.raw_transactions` as `TEXT` so the Bronz
 ## 5. Tracking a 1,000-Row Sample Dataset in Git
 
 We exclude the full 45 MB dataset from version control via `.gitignore` to keep the Git repository lightweight, and instead track a representative 1,000-row sample (`data/sample/sample_transactions.csv`). This enables any developer or automated CI pipeline to clone the repo and run fast, reproducible end-to-end tests in seconds without downloading external files.
+
+## 6. Deterministic SHA-256 `_batch_id` & Atomic Transactions
+
+We compute a SHA-256 hash of the file bytes as the `_batch_id` so the exact same file always generates the exact same batch identifier. Inside a single database transaction, the loader runs `DELETE FROM bronze.raw_transactions WHERE _batch_id = :batch_id` followed by the batch insert. This guarantees both idempotency (re-running a file replaces old rows instead of duplicating them) and all-or-nothing crash safety (if a load fails at row 300K, PostgreSQL automatically rolls back the entire transaction so no partial data is left behind).
+
+## 7. Encoding Fallback (`utf-8` $\rightarrow$ `latin-1`)
+
+The ingestion script attempts to read CSV files using standard `utf-8` first and automatically falls back to `latin-1` inside a `try/except UnicodeDecodeError` block. Legacy Windows exports and UK retail datasets frequently contain special characters (such as `£` pound symbols or accented letters) encoded in `latin-1`, so this fallback prevents ingestion crashes while still prioritizing modern `utf-8`.
+
+## 8. Pandas `to_sql` Benchmark: Default (`insertmanyvalues`) vs. `method="multi"`
+
+Benchmarking 541,909 rows (10 columns) showed that passing `method="multi"` with 5,000-row chunks slowed ingestion from ~23–24s down to ~97s. `method="multi"` forces Python to build and PostgreSQL to parse a massive single SQL query with 50,000 placeholders, whereas omitting it lets SQLAlchemy 2.x use its native `insertmanyvalues` optimization to batch inserts into fast, medium-sized chunks automatically. (Using native PostgreSQL `COPY` for sub-5-second loads is tracked as future work).
