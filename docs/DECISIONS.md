@@ -31,3 +31,19 @@ The ingestion script attempts to read CSV files using standard `utf-8` first and
 ## 8. Pandas `to_sql` Benchmark: Default (`insertmanyvalues`) vs. `method="multi"`
 
 Benchmarking 541,909 rows (10 columns) showed that passing `method="multi"` with 5,000-row chunks slowed ingestion from ~23–24s down to ~97s. `method="multi"` forces Python to build and PostgreSQL to parse a massive single SQL query with 50,000 placeholders, whereas omitting it lets SQLAlchemy 2.x use its native `insertmanyvalues` optimization to batch inserts into fast, medium-sized chunks automatically. (Using native PostgreSQL `COPY` for sub-5-second loads is tracked as future work).
+
+## 9. Deduplication on Cleaned Columns via `ROW_NUMBER()`
+
+We deduplicate in Silver using `ROW_NUMBER() OVER (PARTITION BY <8 cleaned business columns> ORDER BY _bronze_loaded_at ASC) = 1` to keep the earliest arrived record. Partitioning on trimmed and cast columns rather than raw text catches hidden duplicates (such as `'MUG '` vs `'MUG'`), a nuance we account for when reconciling raw Bronze vs. cleaned Silver row counts.
+
+## 10. Storing Currency as `NUMERIC(10,2)`, Never `FLOAT`
+
+We cast `unit_price` to exact decimal `NUMERIC(10,2)` instead of floating-point types (`FLOAT` / `REAL`). Binary floating-point numbers cannot represent base-10 decimals like `0.10` exactly, causing penny-rounding errors that compound when summing revenue across 540K+ rows.
+
+## 11. Explicit Timestamp Mask (`TO_TIMESTAMP`) Over Blind Casting
+
+We parse dates using `TO_TIMESTAMP(invoice_date, 'MM/DD/YYYY HH24:MI')` rather than a blind `::TIMESTAMP` cast. Blind casting relies on the database server's locale (`DateStyle`), which can silently swap months and days on ambiguous dates (like `01/12/2010`) or crash when encountering day `13+`.
+
+## 12. Fail-Hard Casting (Current) vs. Quarantine Routing (Planned)
+
+Currently, Silver transformations use strict SQL type casting where a single unparseable value rolls back the entire batch transaction. I document this fail-hard behavior as an intentional intermediate step before introducing the Quarantine pattern, which will route defective rows to a quarantine table so valid data continues to flow.
