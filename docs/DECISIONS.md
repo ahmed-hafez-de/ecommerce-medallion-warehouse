@@ -47,3 +47,15 @@ We parse dates using `TO_TIMESTAMP(invoice_date, 'MM/DD/YYYY HH24:MI')` rather t
 ## 12. Fail-Hard Casting (Current) vs. Quarantine Routing (Planned)
 
 Currently, Silver transformations use strict SQL type casting where a single unparseable value rolls back the entire batch transaction. I document this fail-hard behavior as an intentional intermediate step before introducing the Quarantine pattern, which will route defective rows to a quarantine table so valid data continues to flow.
+
+## 13. Unified Silver Table with `transaction_type` & Signed `total_amount`
+
+Instead of splitting or deleting negative rows in Silver, we retain all valid records in a single table with a signed `total_amount` (`quantity * unit_price`) and a `transaction_type` classifier (`'sale'`, `'cancellation'`, `'return'`, `'adjustment'`). This preserves full line-item history and makes gross vs. net revenue a simple query-time choice rather than a destructive ETL transformation.
+
+## 14. Missing `customer_id` Strategy (Preserve `NULL` in Silver, Map in Gold)
+
+We keep `customer_id = NULL` (~25% of rows) in Silver so the cleaned layer remains truthful to the source without fabricating data. In Gold, we map `NULL` customers to a synthetic `-1` (`'GUEST_OR_UNKNOWN'`) dimension key so `fact_sales` maintains strict foreign-key integrity and captures 100% of company revenue, while `mart_customer_rfm` can easily filter out `-1` for customer segmentation.
+
+## 15. Non-Merchandise Flagging via Explicit Blacklist Over Regex
+
+We flag non-product rows (`is_merchandise = FALSE`) using an explicit `stock_code` blacklist (`'POST'`, `'DOT'`, `'M'`, `'BANK CHARGES'`, `'AMAZONFEE'`, etc.) rather than a structural regex pattern. A regex rule (such as flagging all-letter codes) would falsely reject legitimate physical merchandise that uses alphabetic codes, like `'DCGSSGIRL'` (Girls Party Bag) or `'PADS'`.
