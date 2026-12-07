@@ -30,6 +30,20 @@ WITH cleaned_raw AS (
         TRIM(unit_price)::NUMERIC(10, 2) AS unit_price,
         NULLIF(TRIM(customer_id), '')::INTEGER AS customer_id,
         TRIM(country) AS country,
+        ROUND((TRIM(quantity)::INTEGER * TRIM(unit_price)::NUMERIC(10, 2)), 2) AS total_amount,
+        CASE
+            WHEN TRIM(invoice_no) LIKE 'C%' THEN 'cancellation'
+            WHEN TRIM(invoice_no) LIKE 'A%' THEN 'adjustment'
+            WHEN TRIM(quantity)::INTEGER < 0 THEN 'return'
+            ELSE 'sale'
+        END AS transaction_type,
+        CASE
+            WHEN UPPER(TRIM(stock_code)) IN (
+                'POST', 'DOT', 'C2', 'M', 'BANK CHARGES',
+                'D', 'CRUK', 'AMAZONFEE', 'B', 'S'
+            ) THEN FALSE
+            ELSE TRUE
+        END AS is_merchandise,
         _batch_id,
         _source_file,
         _loaded_at AS _bronze_loaded_at
@@ -45,6 +59,9 @@ deduplicated AS (
         unit_price,
         customer_id,
         country,
+        total_amount,
+        transaction_type,
+        is_merchandise,
         _batch_id,
         _source_file,
         _bronze_loaded_at,
@@ -71,6 +88,9 @@ INSERT INTO silver.transactions (
     unit_price,
     customer_id,
     country,
+    total_amount,
+    transaction_type,
+    is_merchandise,
     _batch_id,
     _source_file,
     _bronze_loaded_at
@@ -84,6 +104,9 @@ SELECT
     unit_price,
     customer_id,
     country,
+    total_amount,
+    transaction_type,
+    is_merchandise,
     _batch_id,
     _source_file,
     _bronze_loaded_at
