@@ -59,3 +59,15 @@ We keep `customer_id = NULL` (~25% of rows) in Silver so the cleaned layer remai
 ## 15. Non-Merchandise Flagging via Explicit Blacklist Over Regex
 
 We flag non-product rows (`is_merchandise = FALSE`) using an explicit `stock_code` blacklist (`'POST'`, `'DOT'`, `'M'`, `'BANK CHARGES'`, `'AMAZONFEE'`, etc.) rather than a structural regex pattern. A regex rule (such as flagging all-letter codes) would falsely reject legitimate physical merchandise that uses alphabetic codes, like `'DCGSSGIRL'` (Girls Party Bag) or `'PADS'`.
+
+## 16. Integer Surrogate Keys & `YYYYMMDD` Smart Date Keys
+
+We generate integer surrogate keys (`customer_key`, `product_key`) using `SERIAL` and an integer `YYYYMMDD` smart key (`date_key`) for `dim_date`. Surrogate keys insulate the warehouse from upstream natural key mutations, enable synthetic dimension records (like `-1` for unknown guest checkouts), and guarantee fast, low-memory integer-to-integer joins between dimensions and facts.
+
+## 17. SCD Type 1 Resolution for Inconsistent Dimensions
+
+Source profiling revealed 8 customers associated with multiple countries and 647 products with inconsistent descriptions over time. We enforce a strict 1-row-per-business-key grain using `ROW_NUMBER() OVER (PARTITION BY business_key ORDER BY invoice_date DESC) = 1` (SCD Type 1: latest value wins), completely preventing join fan-out and double-counted revenue in fact table queries.
+
+## 18. Dimension Upserts (`ON CONFLICT DO UPDATE`) Over Truncation
+
+Instead of dropping or truncating dimension tables on every run, we populate dimensions using `INSERT ... ON CONFLICT (business_key) DO UPDATE`. This keeps generated surrogate keys stable across pipeline runs, avoids breaking active foreign-key constraints in `fact_sales`, and ensures idempotent re-executions.
