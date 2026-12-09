@@ -88,8 +88,3 @@ WHERE customer_key = -1
   AND customer_type = 'GUEST'
 
 ORDER BY 1;
-
--- 2. Check 3 Direct Inspection: Synthetic Guest Record (Expected: 1 row)
-SELECT *
-FROM gold.dim_customer
-WHERE customer_key = -1;
