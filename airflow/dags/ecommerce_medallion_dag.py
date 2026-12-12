@@ -5,9 +5,10 @@ Description: Orchestrates the end-to-end Medallion (Bronze -> Silver -> Gold)
              data quality gates at every layer boundary.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import logging
+import os
 import sys
 
 from airflow import DAG
@@ -16,8 +17,11 @@ from airflow.operators.python import PythonOperator
 from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 
-# Ensure /opt/airflow is on sys.path so `src.ingestion.load_bronze` can be imported
-AIRFLOW_HOME = Path("/opt/airflow")
+# Dynamic root resolution
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+CONTAINER_ROOT = Path(os.getenv("AIRFLOW_HOME", "/opt/airflow"))
+AIRFLOW_HOME = CONTAINER_ROOT if (CONTAINER_ROOT / "src").exists() else PROJECT_ROOT
+
 if str(AIRFLOW_HOME) not in sys.path:
     sys.path.insert(0, str(AIRFLOW_HOME))
 
@@ -41,19 +45,28 @@ default_args = {
 # Task Callables
 # ============================================================================
 def run_bronze_ingestion(**kwargs) -> None:
-    """Dynamically locates the source CSV and loads it into bronze.raw_transactions."""
+    """
+    Loads the production dataset into bronze.raw_transactions.
+    Prevents silent fallback to sample data unless ALLOW_SAMPLE_FALLBACK=true.
+    """
+    explicit_csv = os.getenv("BRONZE_SOURCE_CSV")
+    allow_sample = os.getenv("ALLOW_SAMPLE_FALLBACK", "false").strip().lower() == "true"
+
     full_csv = DATA_DIR / "online_retail.csv"
     sample_csv = DATA_DIR / "sample" / "sample_transactions.csv"
 
-    if full_csv.exists():
+    if explicit_csv and Path(explicit_csv).exists():
+        target_csv = Path(explicit_csv)
+    elif full_csv.exists():
         target_csv = full_csv
-    elif sample_csv.exists():
+    elif allow_sample and sample_csv.exists():
+        logging.warning("ALLOW_SAMPLE_FALLBACK=true: Running ingestion on sample dataset %s", sample_csv)
         target_csv = sample_csv
     else:
-        csv_files = sorted(DATA_DIR.rglob("*.csv"))
-        if not csv_files:
-            raise AirflowFailException(f"No CSV files found under {DATA_DIR}")
-        target_csv = csv_files[0]
+        raise AirflowFailException(
+            "Full dataset 'data/online_retail.csv' not found. "
+            "To explicitly run on sample data, set ALLOW_SAMPLE_FALLBACK=true in the environment."
+        )
 
     logging.info("Starting Bronze ingestion from source file: %s", target_csv)
     hook = PostgresHook(postgres_conn_id=CONN_ID)
@@ -61,6 +74,48 @@ def run_bronze_ingestion(**kwargs) -> None:
 
     rows_loaded = load_csv_to_bronze(csv_path=str(target_csv), db_uri=db_uri)
     logging.info("Successfully loaded %d rows from %s into Bronze.", rows_loaded, target_csv.name)
+
+
+def verify_bronze_layer(**kwargs) -> None:
+    """
+    Verifies bronze.raw_transactions has rows, non-empty audit metadata,
+    and a fresh batch loaded within the last 24 hours.
+    """
+    hook = PostgresHook(postgres_conn_id=CONN_ID)
+    total_rows, missing_meta, latest_loaded_at = hook.get_first(
+        """
+        SELECT
+            COUNT(*) AS total_rows,
+            COUNT(*) FILTER (WHERE _batch_id IS NULL OR TRIM(_batch_id) = '' OR _source_file IS NULL) AS missing_meta,
+            MAX(_loaded_at) AS latest_loaded_at
+        FROM bronze.raw_transactions;
+        """
+    )
+
+    logging.info(
+        "Bronze check -> total_rows=%d, missing_metadata=%d, latest_loaded_at=%s",
+        total_rows,
+        missing_meta,
+        latest_loaded_at,
+    )
+
+    if total_rows == 0 or latest_loaded_at is None:
+        raise AirflowFailException("Bronze Quality Gate FAILED: bronze.raw_transactions has 0 rows.")
+    if missing_meta > 0:
+        raise AirflowFailException(f"Bronze Quality Gate FAILED: {missing_meta} rows have missing or empty audit metadata.")
+
+    # Freshness check: ensure latest batch arrived within the last 24 hours
+    now_utc = datetime.now(timezone.utc)
+    if latest_loaded_at.tzinfo is None:
+        latest_loaded_at = latest_loaded_at.replace(tzinfo=timezone.utc)
+
+    age = now_utc - latest_loaded_at
+    if age > timedelta(hours=24):
+        raise AirflowFailException(
+            f"Bronze Freshness Gate FAILED: Latest batch is stale (loaded at {latest_loaded_at.isoformat()}, age={age})."
+        )
+
+    logging.info("Bronze Quality & Freshness Gate PASSED.")
 
 
 def run_quality_gate(sql_files: list[str], **kwargs) -> None:
@@ -116,27 +171,6 @@ def run_quality_gate(sql_files: list[str], **kwargs) -> None:
     logging.info("Quality Gate PASSED for %s.", [Path(f).name for f in sql_files])
 
 
-def verify_bronze_layer(**kwargs) -> None:
-    """Verifies bronze.raw_transactions is non-empty and has no missing batch metadata."""
-    hook = PostgresHook(postgres_conn_id=CONN_ID)
-    total_rows, missing_meta = hook.get_first(
-        """
-        SELECT
-            COUNT(*) AS total_rows,
-            COUNT(*) FILTER (WHERE _batch_id IS NULL OR _source_file IS NULL) AS missing_meta
-        FROM bronze.raw_transactions;
-        """
-    )
-    logging.info("Bronze check -> total_rows=%d, missing_metadata=%d", total_rows, missing_meta)
-
-    if total_rows == 0:
-        raise AirflowFailException("Bronze Quality Gate FAILED: bronze.raw_transactions has 0 rows.")
-    if missing_meta > 0:
-        raise AirflowFailException(f"Bronze Quality Gate FAILED: {missing_meta} rows missing _batch_id or _source_file.")
-
-    logging.info("Bronze Quality Gate PASSED.")
-
-
 # ============================================================================
 # DAG Definition & Task Dependencies
 # ============================================================================
@@ -147,6 +181,7 @@ with DAG(
     start_date=datetime(2023, 1, 1),
     schedule=None,
     catchup=False,
+    max_active_runs=1,
     template_searchpath=[str(TRANSFORM_DIR)],
     tags=["ecommerce", "medallion", "warehouse"],
 ) as dag:
@@ -173,11 +208,7 @@ with DAG(
     verify_silver = PythonOperator(
         task_id="verify_silver",
         python_callable=run_quality_gate,
-        op_kwargs={
-            "sql_files": [
-                str(QUALITY_DIR / "verify_silver.sql")
-            ]
-        },
+        op_kwargs={"sql_files": [str(QUALITY_DIR / "verify_silver.sql")]},
     )
 
     transform_gold_dimensions = SQLExecuteQueryOperator(
