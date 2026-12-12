@@ -164,7 +164,10 @@ with DAG(
     transform_silver = SQLExecuteQueryOperator(
         task_id="transform_silver",
         conn_id=CONN_ID,
-        sql="03_transform_silver.sql",
+        sql=[
+            "02_silver_schema.sql",
+            "03_transform_silver.sql",
+        ],
     )
 
     verify_silver = PythonOperator(
