@@ -1,0 +1,9 @@
+# Core Warehouse & Ingestion
+pandas>=2.2.0,<3.0.0
+SQLAlchemy>=2.0.0,<3.0.0
+psycopg2-binary>=2.9.9,<3.0.0
+
+# Testing & Quality
+pytest>=8.0.0
+pytest-cov>=4.1.0
+ruff>=0.4.0
