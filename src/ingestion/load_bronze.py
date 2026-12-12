@@ -24,8 +24,19 @@ COLUMN_MAP = {
     "Country": "country",
 }
 
-DEFAULT_CSV_PATH = "/opt/airflow/data/sample/sample_transactions.csv"
-SCHEMA_SQL_PATH = "/opt/airflow/src/transformation/01_bronze_schema.sql"
+# Dynamic path resolution
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+CONTAINER_ROOT = Path(os.getenv("AIRFLOW_HOME", "/opt/airflow"))
+REPO_ROOT = CONTAINER_ROOT if (CONTAINER_ROOT / "src").exists() else PROJECT_ROOT
+
+SCHEMA_SQL_PATH = os.getenv(
+    "BRONZE_SCHEMA_PATH",
+    str(REPO_ROOT / "src" / "transformation" / "01_bronze_schema.sql"),
+)
+DEFAULT_CSV_PATH = os.getenv(
+    "BRONZE_CSV_PATH",
+    str(REPO_ROOT / "data" / "online_retail.csv"),
+)
 
 
 def compute_batch_id(csv_file: Path) -> str:
