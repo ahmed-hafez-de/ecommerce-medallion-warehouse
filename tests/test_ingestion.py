@@ -1,7 +1,9 @@
 """
 Unit tests for Bronze layer data ingestion and helper functions.
 """
+
 from pathlib import Path
+
 import pandas as pd
 
 from src.ingestion.load_bronze import (
@@ -68,7 +70,9 @@ def test_detect_encoding_latin1(tmp_path: Path) -> None:
 def test_sample_dataset_fixture_exists() -> None:
     """Assert sample dataset fixture exists and has valid headers."""
     sample_file = Path("data/sample/sample_transactions.csv")
-    assert sample_file.exists(), "Sample dataset fixture data/sample/sample_transactions.csv missing"
+    assert sample_file.exists(), (
+        "Sample dataset fixture data/sample/sample_transactions.csv missing"
+    )
 
     df = pd.read_csv(sample_file, dtype=str, nrows=5)
     for expected_col in COLUMN_MAP.keys():

@@ -84,7 +84,9 @@ def load_csv_to_bronze(
     with engine.begin() as conn:
         conn.execute(text(sql_script))
 
-    logger.info("Replacing batch %s in bronze.raw_transactions (%d rows)...", batch_id[:12], len(df))
+    logger.info(
+        "Replacing batch %s in bronze.raw_transactions (%d rows)...", batch_id[:12], len(df)
+    )
     with engine.begin() as conn:
         conn.execute(
             text("DELETE FROM bronze.raw_transactions WHERE _batch_id = :batch_id"),

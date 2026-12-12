@@ -5,17 +5,18 @@ Description: Orchestrates the end-to-end Medallion (Bronze -> Silver -> Gold)
              data quality gates at every layer boundary.
 """
 
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
 import logging
 import os
 import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
-from airflow import DAG
 from airflow.exceptions import AirflowFailException
 from airflow.operators.python import PythonOperator
 from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 from airflow.providers.postgres.hooks.postgres import PostgresHook
+
+from airflow import DAG
 
 # Dynamic root resolution
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -25,7 +26,7 @@ AIRFLOW_HOME = CONTAINER_ROOT if (CONTAINER_ROOT / "src").exists() else PROJECT_
 if str(AIRFLOW_HOME) not in sys.path:
     sys.path.insert(0, str(AIRFLOW_HOME))
 
-from src.ingestion.load_bronze import load_csv_to_bronze
+from src.ingestion.load_bronze import load_csv_to_bronze  # noqa: E402
 
 # ============================================================================
 # Constants & Paths
@@ -40,6 +41,7 @@ default_args = {
     "retries": 1,
     "retry_delay": timedelta(minutes=1),
 }
+
 
 # ============================================================================
 # Task Callables
@@ -60,7 +62,9 @@ def run_bronze_ingestion(**kwargs) -> None:
     elif full_csv.exists():
         target_csv = full_csv
     elif allow_sample and sample_csv.exists():
-        logging.warning("ALLOW_SAMPLE_FALLBACK=true: Running ingestion on sample dataset %s", sample_csv)
+        logging.warning(
+            "ALLOW_SAMPLE_FALLBACK=true: Running ingestion on sample dataset %s", sample_csv
+        )
         target_csv = sample_csv
     else:
         raise AirflowFailException(
@@ -86,7 +90,9 @@ def verify_bronze_layer(**kwargs) -> None:
         """
         SELECT
             COUNT(*) AS total_rows,
-            COUNT(*) FILTER (WHERE _batch_id IS NULL OR TRIM(_batch_id) = '' OR _source_file IS NULL) AS missing_meta,
+            COUNT(*) FILTER (
+                WHERE _batch_id IS NULL OR TRIM(_batch_id) = '' OR _source_file IS NULL
+            ) AS missing_meta,
             MAX(_loaded_at) AS latest_loaded_at
         FROM bronze.raw_transactions;
         """
@@ -100,9 +106,13 @@ def verify_bronze_layer(**kwargs) -> None:
     )
 
     if total_rows == 0 or latest_loaded_at is None:
-        raise AirflowFailException("Bronze Quality Gate FAILED: bronze.raw_transactions has 0 rows.")
+        raise AirflowFailException(
+            "Bronze Quality Gate FAILED: bronze.raw_transactions has 0 rows."
+        )
     if missing_meta > 0:
-        raise AirflowFailException(f"Bronze Quality Gate FAILED: {missing_meta} rows have missing or empty audit metadata.")
+        raise AirflowFailException(
+            f"Bronze Quality Gate FAILED: {missing_meta} rows have missing or empty audit metadata."
+        )
 
     # Freshness check: ensure latest batch arrived within the last 24 hours
     now_utc = datetime.now(timezone.utc)
@@ -112,7 +122,8 @@ def verify_bronze_layer(**kwargs) -> None:
     age = now_utc - latest_loaded_at
     if age > timedelta(hours=24):
         raise AirflowFailException(
-            f"Bronze Freshness Gate FAILED: Latest batch is stale (loaded at {latest_loaded_at.isoformat()}, age={age})."
+            f"Bronze Freshness Gate FAILED: Latest batch is stale "
+            f"(loaded at {latest_loaded_at.isoformat()}, age={age})."
         )
 
     logging.info("Bronze Quality & Freshness Gate PASSED.")
@@ -141,7 +152,10 @@ def run_quality_gate(sql_files: list[str], **kwargs) -> None:
             )
 
         logging.info("=" * 110)
-        logging.info(f"{'TEST_ID':<10} | {'LAYER':<8} | {'STATUS':<8} | {'FAILED':<8} | {'ASSERTION NAME':<40} | DETAILS")
+        logging.info(
+            f"{'TEST_ID':<10} | {'LAYER':<8} | {'STATUS':<8} | "
+            f"{'FAILED':<8} | {'ASSERTION NAME':<40} | DETAILS"
+        )
         logging.info("-" * 110)
 
         for row in records:
@@ -158,7 +172,10 @@ def run_quality_gate(sql_files: list[str], **kwargs) -> None:
             )
 
             if str(status).upper() != "PASSED" or int(failed_rows) > 0:
-                failures.append(f"[{sql_path.name} - {test_id}] {assertion_name} (failed_rows={failed_rows}): {details}")
+                failures.append(
+                    f"[{sql_path.name} - {test_id}] {assertion_name} "
+                    f"(failed_rows={failed_rows}): {details}"
+                )
 
         logging.info("=" * 110)
 
@@ -185,7 +202,6 @@ with DAG(
     template_searchpath=[str(TRANSFORM_DIR)],
     tags=["ecommerce", "medallion", "warehouse"],
 ) as dag:
-
     ingest_bronze = PythonOperator(
         task_id="ingest_bronze",
         python_callable=run_bronze_ingestion,

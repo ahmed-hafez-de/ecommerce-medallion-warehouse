@@ -1,11 +1,14 @@
 """
 Integrity and structure tests for the Airflow Medallion Pipeline DAG.
 """
+
 from pathlib import Path
+
 import pytest
 
 airflow_models = pytest.importorskip("airflow.models")
 DagBag = airflow_models.DagBag
+
 
 @pytest.fixture(scope="module")
 def dagbag() -> DagBag:
