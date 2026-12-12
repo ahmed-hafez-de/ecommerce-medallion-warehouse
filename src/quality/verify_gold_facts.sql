@@ -56,7 +56,17 @@ WITH test_results (test_id, assertion_name, failed_rows, details) AS (
 
         ('GOLD-11', 'RFM Segment Completeness',
             (SELECT COUNT(*) FROM gold.mart_customer_rfm WHERE rfm_segment IS NULL OR rfm_segment NOT IN ('Champions','Loyal Customers','Potential Loyalists','New Customers','At Risk','Lost','Standard')),
-            'All segments must match valid categories')
+            'All segments must match valid categories'),
+
+        ('GOLD-12', 'RFM Non-Empty & Positive Monetary Value',
+            CASE WHEN (SELECT COUNT(*) FROM gold.mart_customer_rfm) = 0 THEN 1 ELSE 0 END
+            + (SELECT COUNT(*) FROM gold.mart_customer_rfm WHERE monetary_value <= 0),
+            'RFM mart must be non-empty and all customers must have positive net spend'),
+
+        ('GOLD-13', 'Guest Customer Mapping in Fact',
+            CASE WHEN (SELECT COUNT(*) FROM gold.fact_sales WHERE customer_key = -1) > 0 THEN 0 ELSE 1 END,
+            'fact_sales must contain mapped guest transactions (customer_key = -1)')
+
 )
 SELECT
     test_id,
