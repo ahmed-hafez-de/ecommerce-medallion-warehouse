@@ -1,6 +1,6 @@
 # E-Commerce Sales Data Warehouse
 
-[![CI](https://github.com/Ahmed-A-A/ecommerce-sales-warehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/Ahmed-A-A/ecommerce-sales-warehouse/actions/workflows/ci.yml)
+[![CI](https://github.com/ahmed-hafez-de/ecommerce-medallion-warehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmed-hafez-de/ecommerce-medallion-warehouse/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17.12-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Apache Airflow](https://img.shields.io/badge/Apache%20Airflow-2.10.5-017CEE?logo=apacheairflow&logoColor=white)](https://airflow.apache.org/)
