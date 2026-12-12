@@ -57,6 +57,7 @@ customer_metrics AS (
         c.country,
         s.ref_date
     HAVING COUNT(DISTINCT CASE WHEN f.transaction_type = 'sale' THEN f.invoice_no END) > 0
+        AND SUM(f.total_amount) > 0
 ),
 rfm_scores AS (
     SELECT
