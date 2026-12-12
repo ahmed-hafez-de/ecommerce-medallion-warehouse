@@ -54,6 +54,7 @@ services:
       - ./airflow/dags:/opt/airflow/dags:ro
       - ./airflow/logs:/opt/airflow/logs
       - ./src:/opt/airflow/src:ro
+      - ./tests:/opt/airflow/tests:ro
       - ./data:/opt/airflow/data:ro
     command: ["version"]
 
